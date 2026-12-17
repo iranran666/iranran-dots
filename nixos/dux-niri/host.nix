@@ -55,4 +55,8 @@
     # Linux 微信（配合 xwayland-satellite 在 Niri 下运行）
     wechat = true;
   };
+
+  # 启用 NixOS AppImage 原生直跑支持（programs.appimage + binfmt）并安装 Orca AI Agent IDE
+  # AppImage 存放于用户可写目录 ~/Applications/orca-linux.AppImage，完整保留应用内自动更新能力
+  enableOrca = true;
 }

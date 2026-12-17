@@ -22,7 +22,7 @@ iranran-dots/
         │   ├── dux-niri.nix      # Niri + Dux Shell/Files/Calendar/Search/Greeter/GOP + Polkit + kitty/fish
         │   ├── fcitx5-rime.nix   # Fcitx5 + 雾凇拼音 (rime-ice)，参考 shorin-dux-niri
         │   ├── dsh.nix           # DeepSeek Harness (dsh) + dsh-tui 用户态可写前缀包装
-        │   └── apps.nix          # 可选浏览器、Flatpak、Bazaar、Steam、QQ、WeChat
+        │   └── apps.nix          # 可选浏览器、Flatpak、Bazaar、Steam、QQ、WeChat、Orca (AppImage)
         └── config/
             ├── niri/config.kdl
             ├── kitty/kitty.conf  # kitty 默认启动 fish 交互式 Shell
@@ -56,9 +56,9 @@ iranran-dots/
    - **主机参数确认**：自动检测当前用户名、主机名、架构、时区、UEFI/BIOS 引导模式与 `stateVersion`。
    - **国内镜像源可选开关**：可选择启用 USTC / TUNA Nix Binary Cache（保留 `https://cache.nixos.org` 兜底），并在**首次 `nixos-rebuild switch` 时直接附带 `--option extra-substituters`** 立即生效；若启用 Flatpak，也会自动将 Flathub 切换至 SJTU 国内镜像（`https://mirror.sjtu.edu.cn/flathub`）。
    - **浏览器交互选择（默认 `firefox`）**：支持单选或多选 `firefox`、`microsoft-edge`、`google-chrome`、`chromium`，全部适配 Niri Wayland 与 `fcitx5` 中文输入。
-   - **常用软件交互选择（默认全选）**：支持全选（回车）、部分勾选或输入 `none` 跳过，包含 `flatpak`、`bazaar`、`steam`、`qq`、`wechat`。
+   - **常用软件交互选择（默认全选）**：支持全选（回车）、部分勾选或输入 `none` 跳过，包含 `flatpak`、`bazaar`、`steam`、`qq`、`wechat`、`orca`（亦可用 `--orca` / `--no-orca` 命令行覆写）。
    - **Flake 安全重建**：对 `hardware-configuration.nix` 与 `host.nix` 执行 `git add --intent-to-add` 防止 Flake 忽略未跟踪文件，随后确认运行 `sudo nixos-rebuild switch`。
-   - **用户配置与工具初始化**：以**不覆盖已有用户配置与个人 Rime 词库**的方式初始化 `~/.config/niri/config.kdl`、`~/.config/kitty/kitty.conf`、`~/.local/share/fcitx5/rime/default.custom.yaml`、`~/.local/share/fcitx5/themes/Matugen/theme.conf`、`~/.config/code-flags.conf`，配置 Flathub 源，并询问是否立即运行 `dsh-setup`。
+   - **用户配置与工具初始化**：以**不覆盖已有用户配置与个人 Rime 词库**的方式初始化 `~/.config/niri/config.kdl`、`~/.config/kitty/kitty.conf`、`~/.local/share/fcitx5/rime/default.custom.yaml`、`~/.local/share/fcitx5/themes/Matugen/theme.conf`、`~/.config/code-flags.conf`，配置 Flathub 源，并询问是否立即运行 `dsh-setup` 与 `orca-setup`。
 4. 完成后重启系统，即可进入 **Dux Greeter + Niri** 会话。
 
 ### 常用参数
@@ -67,6 +67,7 @@ iranran-dots/
 ./install.sh --help
 ./install.sh --os nixos --de dux-niri --dry-run
 ./install.sh --os nixos --de dux-niri --mirror --dry-run
+./install.sh --os nixos --de dux-niri --no-orca --dry-run
 ```
 
 ---
@@ -84,6 +85,18 @@ iranran-dots/
   - **浏览器**：默认 `firefox`；可选 `microsoft-edge`、`google-chrome`、`chromium`（均已注入 Wayland + Fcitx5 IME 启动参数）。
   - **Flatpak & Bazaar**：启用 `services.flatpak`、`xdg.portal` 与 `fonts.fontDir`；安装现代 Flathub GTK4/Libadwaita 应用商店 **`pkgs.bazaar`**（GNOME Circle / Kolunmi Bazaar，非 GNU `bzr`），勾选 `bazaar` 时自动启用 `flatpak` 并在脚本中自动添加 Flathub 源（若缺失原生包自动回退至 `flatpak install flathub io.github.kolunmi.Bazaar`）。
   - **Steam / QQ / WeChat**：Steam 自动启用 `programs.steam`（含 Remote Play 与局域网传输防火墙端口）及 32 位图形驱动 `hardware.graphics.enable32Bit = true`；QQ 已注入 Wayland + Fcitx5 IME 参数；WeChat 通过 `xwayland-satellite` 运行。
+  - **Orca AI Agent IDE（`stablyai/orca`，AppImage 原生直跑 + 应用内自更新）**：
+    - 开启 `enableOrca = true` 后自动配置 `programs.appimage`（`enable = true`、`binfmt = true`，并通过 `appimage-run.override` 补充 `libsecret`、`libnotify`、`xdg-utils`、`wl-clipboard`、`git`、`openssh`、`python3` 运行依赖）。
+    - AppImage 安装于用户可写目录 `~/Applications/orca-linux.AppImage`，因此 **Orca 内置自动更新可直接覆盖升级**，不受 NixOS `/nix/store` 只读限制。
+    - 系统提供 `orca-setup` 与 `orca-ide` 两个辅助命令（刻意命名为 `orca-ide` 以避免与 Linux `orca` 屏幕阅读器及 Orca 内部终端会话 CLI 冲突）：
+      ```bash
+      # 下载最新官方 AppImage（自动匹配 x86_64 / aarch64）、提取图标并生成桌面快捷方式
+      orca-setup
+
+      # 终端启动 Orca（自动注入 Wayland 窗口装饰与 Fcitx5 中文输入法参数；缺失时自动调用 orca-setup）
+      orca-ide
+      ```
+    - 生成 `~/.local/share/applications/orca.desktop` 后，按下 **`Super + Z`** 打开 Dux Shell 开始菜单，直接搜索 **`Orca`** 即可图形化启动。
 - **DeepSeek Harness (`dsh` & `dsh-tui`)**：
   - 系统预装 `nodejs_24`、`pnpm` 及原生模块编译工具链，并将全局 npm 前缀设为可写用户目录 `~/.local/share/npm-global`（规避 NixOS `/nix/store` 只读限制）。
   - 系统提供 `dsh-setup`、`dsh`、`dsh-tui` 命令：

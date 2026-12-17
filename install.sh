@@ -12,6 +12,8 @@
 #   --de <name>    手动指定桌面方案目录（如 dux-niri）
 #   --mirror       强制启用国内镜像源（USTC/TUNA Nix 缓存 + SJTU Flathub）
 #   --no-mirror    强制关闭国内镜像源
+#   --orca         强制启用 Orca AI Agent IDE（AppImage 原生直跑 + 自更新）
+#   --no-orca      强制禁用 Orca AI Agent IDE
 #   --dry-run      仅预演检测与生成过程，不改写任何文件也不执行系统重建
 #   -h, --help     输出完整帮助说明
 # =============================================================================
@@ -25,6 +27,7 @@ REPO_ROOT="$SCRIPT_DIR"
 OPT_OS=""
 OPT_DE=""
 OPT_MIRROR=""
+OPT_ORCA=""
 DRY_RUN=0
 
 # 国内镜像源与 Flathub 地址常量
@@ -51,6 +54,8 @@ iranran-dots 安装脚本
   --de <name>     指定桌面环境方案目录（如 dux-niri）
   --mirror        强制启用国内镜像源（USTC/TUNA Nix 缓存 + SJTU Flathub）
   --no-mirror     强制关闭国内镜像源
+  --orca          强制启用 Orca AI Agent IDE（AppImage 原生直跑 + 自更新）
+  --no-orca       强制禁用 Orca AI Agent IDE
   --dry-run       仅预演检测与配置步骤，不修改文件也不执行系统重建
   -h, --help      显示此帮助信息
 
@@ -80,6 +85,14 @@ parse_args() {
         ;;
       --no-mirror)
         OPT_MIRROR="false"
+        shift
+        ;;
+      --orca)
+        OPT_ORCA="true"
+        shift
+        ;;
+      --no-orca)
+        OPT_ORCA="false"
         shift
         ;;
       --dry-run)
@@ -306,7 +319,7 @@ select_browsers() {
   printf '%s' "${selected[*]}"
 }
 
-# 交互选择常用软件（直接回车默认全选 flatpak/bazaar/steam/qq/wechat；输入 none 或 0 全部跳过）
+# 交互选择常用软件（直接回车默认全选 flatpak/bazaar/steam/qq/wechat/orca；输入 none 或 0 全部跳过）
 select_optional_apps() {
   local reply="" token normalized
   local app_flatpak="false"
@@ -314,6 +327,7 @@ select_optional_apps() {
   local app_steam="false"
   local app_qq="false"
   local app_wechat="false"
+  local app_orca="false"
 
   printf '\n--- 可选常用软件（直接回车默认全选；输入编号如 "1 2 3" 可部分选择，输入 none 跳过全部）---\n' >&2
   printf '  [1] flatpak  — Flatpak 沙盒应用支持与 Flathub 源\n' >&2
@@ -321,32 +335,34 @@ select_optional_apps() {
   printf '  [3] steam    — Steam 游戏平台（含 32 位图形驱动与局域网传输）\n' >&2
   printf '  [4] qq       — Linux QQ（Wayland + Fcitx5 IME）\n' >&2
   printf '  [5] wechat   — Linux 微信（通过 xwayland-satellite 运行）\n' >&2
+  printf '  [6] orca     — Orca AI Agent IDE（AppImage 原生直跑，支持应用内自更新）\n' >&2
 
   if [ ! -t 0 ]; then
-    printf 'true true true true true'
+    printf 'true true true true true true'
     return 0
   fi
 
-  read -r -p "请选择需要安装的软件 [全部: 1 2 3 4 5]: " reply || true
+  read -r -p "请选择需要安装的软件 [全部: 1 2 3 4 5 6]: " reply || true
   if [ -z "$reply" ] || [ "${reply,,}" = "all" ]; then
-    printf 'true true true true true'
+    printf 'true true true true true true'
     return 0
   fi
 
   if [ "${reply,,}" = "none" ] || [ "$reply" = "0" ]; then
-    printf 'false false false false false'
+    printf 'false false false false false false'
     return 0
   fi
 
   normalized="${reply//,/ }"
   for token in $normalized; do
     case "${token,,}" in
-      1|flatpak) app_flatpak="true" ;;
-      2|bazaar)  app_bazaar="true" ;;
-      3|steam)   app_steam="true" ;;
-      4|qq)      app_qq="true" ;;
-      5|wechat)  app_wechat="true" ;;
-      *)         warn "忽略无效软件选项: ${token}" ;;
+      1|flatpak)      app_flatpak="true" ;;
+      2|bazaar)       app_bazaar="true" ;;
+      3|steam)        app_steam="true" ;;
+      4|qq)           app_qq="true" ;;
+      5|wechat)       app_wechat="true" ;;
+      6|orca|orca-ide) app_orca="true" ;;
+      *)              warn "忽略无效软件选项: ${token}" ;;
     esac
   done
 
@@ -356,7 +372,7 @@ select_optional_apps() {
     app_flatpak="true"
   fi
 
-  printf '%s %s %s %s %s' "$app_flatpak" "$app_bazaar" "$app_steam" "$app_qq" "$app_wechat"
+  printf '%s %s %s %s %s %s' "$app_flatpak" "$app_bazaar" "$app_steam" "$app_qq" "$app_wechat" "$app_orca"
 }
 
 # --- 本机环境探测辅助函数 -----------------------------------------------------
@@ -514,9 +530,13 @@ install_nixos() {
     fi
   done
 
-  # 第 5 步：选择可选常用软件（默认全选 flatpak / bazaar / steam / qq / wechat）
-  local app_flatpak app_bazaar app_steam app_qq app_wechat
-  read -r app_flatpak app_bazaar app_steam app_qq app_wechat <<< "$(select_optional_apps)"
+  # 第 5 步：选择可选常用软件（默认全选 flatpak / bazaar / steam / qq / wechat / orca）
+  local app_flatpak app_bazaar app_steam app_qq app_wechat app_orca
+  read -r app_flatpak app_bazaar app_steam app_qq app_wechat app_orca <<< "$(select_optional_apps)"
+  if [ -n "$OPT_ORCA" ]; then
+    app_orca="$OPT_ORCA"
+    info "已通过命令行参数设置 Orca: enableOrca=${app_orca}"
+  fi
 
   # 生成并写入 nixos/<profile>/host.nix
   local host_nix_file="${profile_dir}/host.nix"
@@ -546,6 +566,9 @@ install_nixos() {
     qq = ${app_qq};
     wechat = ${app_wechat};
   };
+
+  # 启用 NixOS AppImage 原生直跑支持并安装 Orca AI Agent IDE（保留应用内自动更新能力）
+  enableOrca = ${app_orca};
 }
 EOF
 )"
@@ -649,19 +672,50 @@ EOF
     info "提示：重新登录或打开新终端后，可运行 dsh-setup 初始化 dsh 与 dsh-tui。"
   fi
 
+  # 第 11 步：若勾选了 Orca，以目标普通用户身份下载最新 AppImage 并生成 .desktop 快捷方式（避免写入 /root/Applications）
+  if [ "$app_orca" = "true" ]; then
+    local orca_target_user="${SUDO_USER:-${USER:-$username}}"
+    if [ "$orca_target_user" = "root" ] && [ -n "$username" ] && [ "$username" != "root" ]; then
+      orca_target_user="$username"
+    fi
+
+    if [ "$DRY_RUN" -eq 1 ]; then
+      info "[DRY-RUN] 实际重建后将以用户 ${orca_target_user} 身份运行 orca-setup 下载最新 orca-linux.AppImage 并生成 ~/.local/share/applications/orca.desktop。"
+    elif command -v orca-setup >/dev/null 2>&1; then
+      if prompt_confirm "是否现在联网运行 orca-setup 下载最新 Orca AppImage 并生成桌面快捷方式？" "Y"; then
+        if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+          if [ -n "$orca_target_user" ] && [ "$orca_target_user" != "root" ] && id "$orca_target_user" >/dev/null 2>&1; then
+            sudo -u "$orca_target_user" -H orca-setup || warn "orca-setup 下载失败（可能是网络暂无法访问 GitHub），不影响系统安装；请稍后以普通用户执行 orca-setup 即可。"
+          else
+            warn "检测到当前为 root 且未能识别目标普通用户，已跳过自动下载以避免写入 /root/Applications；请切换普通用户后执行 orca-setup。"
+          fi
+        else
+          orca-setup || warn "orca-setup 下载失败（可能是网络暂无法访问 GitHub），不影响系统安装；请稍后在终端执行 orca-setup 即可。"
+        fi
+      else
+        info "已跳过 orca-setup；稍后可随时运行 orca-setup 下载，或直接运行 orca-ide 自动初始化。"
+      fi
+    else
+      info "提示：重新登录或打开新终端后，可运行 orca-setup 下载最新 Orca AppImage 并生成桌面快捷方式。"
+    fi
+  fi
+
   # 输出部署摘要与后续操作指引
   printf '\n============================================================\n'
   info "NixOS (${profile_name}) 配置部署完成！"
   printf '已选配置摘要:\n'
   printf '  - 镜像源加速: %s\n' "$use_mirror"
   printf '  - 浏览器:     %s\n' "$selected_browsers_str"
-  printf '  - 可选软件:   flatpak=%s bazaar=%s steam=%s qq=%s wechat=%s\n' \
-    "$app_flatpak" "$app_bazaar" "$app_steam" "$app_qq" "$app_wechat"
+  printf '  - 可选软件:   flatpak=%s bazaar=%s steam=%s qq=%s wechat=%s orca=%s\n' \
+    "$app_flatpak" "$app_bazaar" "$app_steam" "$app_qq" "$app_wechat" "$app_orca"
   printf '下一步建议:\n'
   printf '  1. 重启系统以进入 Dux Greeter + Niri 桌面会话。\n'
   printf '  2. 登录后可在终端运行 dms setup colors / dms setup layout（勿覆盖自定义快捷键）。\n'
   printf '  3. 使用 DeepSeek Harness 前请设置 DEEPSEEK_API_KEY，并运行 dsh 或 dsh-tui。\n'
   printf '  4. Fcitx5 雾凇拼音切换快捷键为 Super+空格（或轻按左右 Shift）。\n'
+  if [ "$app_orca" = "true" ]; then
+    printf '  5. 启动 Orca AI Agent IDE：按 Super+Z 搜索 Orca，或在终端运行 orca-ide（重新下载或刷新快捷方式可运行 orca-setup）。\n'
+  fi
   printf '============================================================\n'
 }
 
