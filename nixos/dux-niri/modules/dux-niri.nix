@@ -1,6 +1,6 @@
-# Niri 窗口管理器与 Dux 全家桶桌面套件模块
+# Niri 窗口管理器与 Dux 全家桶桌面套件模块（全部采用官方 nixpkgs / nixos-unstable 原生模块与包）
 # 包含：Niri、Dux Shell (DMS)、Dux Files (dfiles)、Dux Calendar (dcal)、
-#       Dux Search (dsearch)、Dux Greeter、Dux GOP (dgop)、Polkit 图形认证代理与 kitty 终端
+#       Dux Search (dsearch)、Dux Greeter、Dux GOP (dgop)、Polkit 图形认证代理、kitty 与 fish
 {
   config,
   lib,

@@ -2,6 +2,10 @@
 # 运行根目录 ./install.sh 时会自动检测本机信息并交互式覆盖更新此文件，
 # 你也可以在执行 nixos-rebuild switch 前手动修改以下字段。
 {
+  # ===========================================================================
+  # 基础主机与引导参数
+  # ===========================================================================
+
   # 主登录用户名（默认加入 wheel / networkmanager / video / input / audio 组）
   # 默认值: "iranran"
   username = "iranran";
@@ -38,25 +42,54 @@
   # 并保留官方 https://cache.nixos.org 兜底；默认值: false
   useMirror = false;
 
-  # 预装浏览器列表（支持多选）
-  # 可选值: "firefox"、"microsoft-edge"、"google-chrome"、"chromium"；默认值: [ "firefox" ]
+  # ===========================================================================
+  # 1. 浏览器（Browsers，均来自官方 nixpkgs）
+  # ===========================================================================
+  # 支持单选或多选；可选值: "firefox"、"microsoft-edge"、"google-chrome"、"chromium"
+  # 默认值: [ "firefox" ]
   browsers = [ "firefox" ];
 
-  # 可选常用软件开关（默认全部开启，可在 ./install.sh 中自由勾选或跳过）
-  apps = {
-    # Flatpak 沙盒应用支持（配合 XDG Desktop Portal 与系统字体目录）
-    flatpak = true;
-    # Bazaar 现代 Flathub 图形应用商店（GTK4/Libadwaita；开启时会自动确保 flatpak 启用）
-    bazaar = true;
-    # Steam 游戏平台（自动开启 32 位图形驱动与局域网传输/Remote Play 防火墙端口）
-    steam = true;
-    # Linux QQ（默认注入 Wayland + Fcitx5 中文输入参数）
-    qq = true;
-    # Linux 微信（配合 xwayland-satellite 在 Niri 下运行）
-    wechat = true;
-  };
+  # ===========================================================================
+  # 2. AI 编程与效率工具（AI & Agent Tools，默认全选）
+  # ===========================================================================
 
-  # 启用 NixOS AppImage 原生直跑支持（programs.appimage + binfmt）并安装 Orca AI Agent IDE
-  # AppImage 存放于用户可写目录 ~/Applications/orca-linux.AppImage，完整保留应用内自动更新能力
+  # Orca AI Agent IDE（stablyai/orca；nixpkgs 暂无官方包，采用 programs.appimage + 应用内自更新）
   enableOrca = true;
+
+  # Claude Code 终端 Agent（官方 nixpkgs 原生包 pkgs.claude-code，提供 claude 命令）
+  enableClaudeCode = true;
+
+  # OpenAI Codex 终端 Agent（官方 nixpkgs 原生包 pkgs.codex，提供 codex 命令）
+  enableCodex = true;
+
+  # Google Antigravity CLI（官方 nixpkgs 原生包 pkgs.antigravity-cli，提供 agy 命令）
+  enableAgy = true;
+
+  # DeepSeek Harness + dsh-tui（核心 dsh 采用官方 nixpkgs 原生包 pkgs.deepseek-harness，
+  # 附带轻量 dsh-setup / dsh-tui 辅助命令按需注册社区 TUI 插件）
+  enableDsh = true;
+
+  # Magpie 多 AI 模型订阅与路由网关（nixpkgs 暂无官方包，采用作者官方 Flake yetone/magpie-releases 桌面版）
+  enableMagpie = true;
+
+  # ===========================================================================
+  # 3. 开发工具与应用商店 & 4. 社交与游戏娱乐（均来自官方 nixpkgs，默认全选）
+  # ===========================================================================
+  apps = {
+    # --- 开发工具与应用商店（Dev & App Store）---
+    # Visual Studio Code（官方 nixpkgs pkgs.vscode，已注入 Wayland + Fcitx5 中文输入参数）
+    vscode = true;
+    # Flatpak 沙盒应用支持（官方 services.flatpak，配合 XDG Desktop Portal 与系统字体目录）
+    flatpak = true;
+    # Bazaar 现代 Flathub 图形应用商店（官方 nixpkgs pkgs.bazaar；开启时自动确保 flatpak 启用）
+    bazaar = true;
+
+    # --- 社交与游戏娱乐（Social & Gaming）---
+    # Linux QQ（官方 nixpkgs pkgs.qq，默认注入 Wayland + Fcitx5 中文输入参数）
+    qq = true;
+    # Linux 微信（官方 nixpkgs pkgs.wechat，配合 xwayland-satellite 在 Niri 下运行）
+    wechat = true;
+    # Steam 游戏平台（官方 programs.steam，自动开启 32 位图形驱动与局域网传输/Remote Play 防火墙端口）
+    steam = true;
+  };
 }

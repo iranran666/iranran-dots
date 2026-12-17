@@ -2,11 +2,22 @@
   description = "iranran-dots: NixOS Niri + Dux 全家桶桌面环境配置";
 
   # Flake 上游依赖输入
+  # 原则：凡官方 nixpkgs 已收录的软件包一律优先使用官方源；
+  # 仅对暂未进入 nixpkgs 的极少数上游工具引入作者官方 Release Flake。
   inputs = {
-    # 使用 nixos-unstable（对应 NixOS 26.11+），已原生内置 Dux 全家桶模块与最新软件包：
-    # programs.dux-shell、programs.dux-files、programs.dux-calendar、
-    # programs.dux-search、services.displayManager.dux-greeter、pkgs.dux-gop、pkgs.bazaar
+    # 使用官方 nixos-unstable（对应 NixOS 26.11+），原生内置绝大多数所需模块与软件包：
+    # - 桌面套件: programs.niri、programs.dux-shell/dux-files/dux-calendar/dux-search、
+    #             services.displayManager.dux-greeter、pkgs.dux-gop、fcitx5 + rime-ice
+    # - AI 工具:  pkgs.claude-code、pkgs.codex、pkgs.antigravity-cli (agy)、pkgs.deepseek-harness (dsh)
+    # - 常用软件: pkgs.vscode、pkgs.bazaar、firefox/edge/chrome/chromium、steam、qq、wechat
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+    # Magpie（https://github.com/yetone/magpie）目前暂未收录至官方 nixpkgs，
+    # 引入上游作者自动同步维护的官方 Release Flake（预签名二进制 + autoPatchelfHook，无需源码编译）
+    magpie = {
+      url = "github:yetone/magpie-releases";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   # Flake 输出：导出可被 `nixos-rebuild switch --flake .#<主机名>` 引用的系统配置
@@ -32,7 +43,7 @@
           modules = [
             # 真机硬件扫描配置（由 ./install.sh 从 /etc/nixos/hardware-configuration.nix 复制）
             ./hardware-configuration.nix
-            # 主系统配置（内部引入 dux-niri、fcitx5-rime、dsh、apps 四个模块）
+            # 主系统配置（内部引入 dux-niri、fcitx5-rime、ai、apps 四个模块）
             ./configuration.nix
           ];
         };

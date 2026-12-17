@@ -1,33 +1,65 @@
 #!/usr/bin/env bash
 # =============================================================================
-# iranran-dots 一键安装与部署脚本
+# iranran-dots 一键安装与部署脚本（支持免下载一行命令直装）
 #
 # 用途:
 #   在已安装好基础 Linux 发行版（当前支持 NixOS，架构可扩展至 arch/cachyos 等）上，
-#   自动检测当前系统、扫描可选桌面环境方案，并交互式完成主机参数、镜像源、浏览器、
-#   常用软件选择与系统重建部署。
+#   自动检测当前系统、扫描可选桌面环境方案，并按用途分类交互式完成主机参数、镜像源、
+#   浏览器、AI 编程工具、开发工具与应用商店、社交与游戏娱乐软件选择及系统重建部署。
+#
+# 免下载一行命令直装:
+#   curl -fsSL https://raw.githubusercontent.com/iranran666/iranran-dots/master/install.sh | bash
+#   nix --extra-experimental-features "nix-command flakes" run github:iranran666/iranran-dots
 #
 # 常用参数:
-#   --os <id>      手动指定系统目录（默认自动读取 /etc/os-release 中的 ID）
-#   --de <name>    手动指定桌面方案目录（如 dux-niri）
-#   --mirror       强制启用国内镜像源（USTC/TUNA Nix 缓存 + SJTU Flathub）
-#   --no-mirror    强制关闭国内镜像源
-#   --orca         强制启用 Orca AI Agent IDE（AppImage 原生直跑 + 自更新）
-#   --no-orca      强制禁用 Orca AI Agent IDE
-#   --dry-run      仅预演检测与生成过程，不改写任何文件也不执行系统重建
-#   -h, --help     输出完整帮助说明
+#   --os <id>              手动指定系统目录（默认自动读取 /etc/os-release 中的 ID）
+#   --de <name>            手动指定桌面方案目录（如 dux-niri）
+#   --repo <owner/repo>    远程自引导拉取的 GitHub 仓库（默认 iranran666/iranran-dots）
+#   --branch <branch>      远程自引导拉取的分支名（默认 master）
+#   -y, --yes              非交互一键采用全部默认值（仍可被其他命令行开关覆写）
+#   --mirror / --no-mirror 强制启用或关闭国内镜像源（USTC/TUNA Nix 缓存 + SJTU Flathub）
+#   --browsers <list>      指定浏览器列表（逗号/空格分隔，如 "firefox,chromium"）
+#   --<app> / --no-<app>   覆写单项软件开关（orca/claude-code/codex/agy/dsh/magpie/
+#                          vscode/flatpak/bazaar/qq/wechat/steam）
+#   --dry-run              仅预演检测与生成过程，不改写任何文件也不执行系统重建
+#   -h, --help             输出完整帮助说明
 # =============================================================================
 set -euo pipefail
 
-# 获取脚本所在仓库根目录的绝对路径
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$SCRIPT_DIR"
+# 远程一行命令自引导的默认 GitHub 仓库与分支（支持环境变量或 --repo / --branch 覆写）
+DEFAULT_GITHUB_REPO="${IRANRAN_DOTS_REPO:-iranran666/iranran-dots}"
+DEFAULT_GITHUB_BRANCH="${IRANRAN_DOTS_BRANCH:-master}"
+
+# 脚本运行根目录（在远程自引导或只读 /nix/store 拷贝后会指向可写临时目录）
+REPO_ROOT=""
 
 # 命令行可选参数初始值
 OPT_OS=""
 OPT_DE=""
+OPT_REPO=""
+OPT_BRANCH=""
 OPT_MIRROR=""
+OPT_BROWSERS=""
+
+# AI 编程与效率工具命令行覆写开关
 OPT_ORCA=""
+OPT_CLAUDE_CODE=""
+OPT_CODEX=""
+OPT_AGY=""
+OPT_DSH=""
+OPT_MAGPIE=""
+
+# 开发工具与应用商店命令行覆写开关
+OPT_VSCODE=""
+OPT_FLATPAK=""
+OPT_BAZAAR=""
+
+# 社交与游戏娱乐命令行覆写开关
+OPT_QQ=""
+OPT_WECHAT=""
+OPT_STEAM=""
+
+ASSUME_YES=0
 DRY_RUN=0
 
 # 国内镜像源与 Flathub 地址常量
@@ -41,23 +73,54 @@ info()  { printf '[INFO] %s\n' "$*"; }
 warn()  { printf '[WARN] %s\n' "$*" >&2; }
 error() { printf '[ERROR] %s\n' "$*" >&2; }
 
+# 判断当前是否允许交互提问（启用 --yes 或标准输入非终端时自动走默认值）
+is_interactive() {
+  [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]
+}
+
 # 输出脚本使用说明
 usage() {
   cat <<'EOF'
-iranran-dots 安装脚本
+iranran-dots 安装脚本（支持免下载一行命令直装）
 
 用法:
   ./install.sh [选项]
+  curl -fsSL https://raw.githubusercontent.com/iranran666/iranran-dots/master/install.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/iranran666/iranran-dots/master/install.sh | bash -s -- --mirror --yes
+  nix --extra-experimental-features "nix-command flakes" run github:iranran666/iranran-dots
 
-选项:
-  --os <id>       指定系统目录（默认自动读取 /etc/os-release 中的 ID，如 nixos）
-  --de <name>     指定桌面环境方案目录（如 dux-niri）
-  --mirror        强制启用国内镜像源（USTC/TUNA Nix 缓存 + SJTU Flathub）
-  --no-mirror     强制关闭国内镜像源
-  --orca          强制启用 Orca AI Agent IDE（AppImage 原生直跑 + 自更新）
-  --no-orca       强制禁用 Orca AI Agent IDE
-  --dry-run       仅预演检测与配置步骤，不修改文件也不执行系统重建
-  -h, --help      显示此帮助信息
+通用选项:
+  --os <id>              指定系统目录（默认自动读取 /etc/os-release 中的 ID，如 nixos）
+  --de <name>            指定桌面环境方案目录（如 dux-niri）
+  --repo <owner/repo>    远程自引导 GitHub 仓库（默认 iranran666/iranran-dots，或 IRANRAN_DOTS_REPO）
+  --branch <branch>      远程自引导分支名（默认 master，或 IRANRAN_DOTS_BRANCH）
+  -y, --yes              非交互模式，自动采用全部默认选项（可与下列软件开关组合覆写）
+  --mirror               强制启用国内镜像源（USTC/TUNA Nix 缓存 + SJTU Flathub）
+  --no-mirror            强制关闭国内镜像源
+  --dry-run              仅预演检测与配置步骤，不修改文件也不执行系统重建
+  -h, --help             显示此帮助信息
+
+分类软件命令行覆写选项:
+  1. 浏览器（默认仅 firefox）:
+     --browsers <list>   逗号或空格分隔：firefox,microsoft-edge,google-chrome,chromium
+
+  2. AI 编程与效率工具（默认全选）:
+     --orca / --no-orca               Orca AI Agent IDE（官方 AppImage + 自更新）
+     --claude-code / --no-claude-code Claude Code（官方 nixpkgs: pkgs.claude-code）
+     --codex / --no-codex             OpenAI Codex（官方 nixpkgs: pkgs.codex）
+     --agy / --no-agy                 Google Antigravity CLI（官方 nixpkgs: pkgs.antigravity-cli）
+     --dsh / --no-dsh                 DeepSeek Harness + dsh-tui（官方 nixpkgs: pkgs.deepseek-harness）
+     --magpie / --no-magpie           Magpie AI 网关（作者官方 Flake: yetone/magpie-releases）
+
+  3. 开发工具与应用商店（默认全选）:
+     --vscode / --no-vscode           Visual Studio Code（官方 nixpkgs: pkgs.vscode）
+     --flatpak / --no-flatpak         Flatpak 沙盒与 Flathub 仓库（官方 services.flatpak）
+     --bazaar / --no-bazaar           Bazaar 图形应用商店（官方 nixpkgs: pkgs.bazaar）
+
+  4. 社交与游戏娱乐（默认全选）:
+     --qq / --no-qq                   Linux QQ（官方 nixpkgs: pkgs.qq）
+     --wechat / --no-wechat           Linux 微信（官方 nixpkgs: pkgs.wechat）
+     --steam / --no-steam             Steam 游戏平台（官方 programs.steam）
 
 仓库目录规范:
   <repo_root>/<os>/<desktop-profile>/
@@ -79,6 +142,20 @@ parse_args() {
         OPT_DE="$2"
         shift 2
         ;;
+      --repo)
+        [ "$#" -ge 2 ] || { error "--repo 需要指定参数（格式: owner/repo）"; exit 1; }
+        OPT_REPO="$2"
+        shift 2
+        ;;
+      --branch)
+        [ "$#" -ge 2 ] || { error "--branch 需要指定参数"; exit 1; }
+        OPT_BRANCH="$2"
+        shift 2
+        ;;
+      -y|--yes)
+        ASSUME_YES=1
+        shift
+        ;;
       --mirror)
         OPT_MIRROR="true"
         shift
@@ -87,14 +164,35 @@ parse_args() {
         OPT_MIRROR="false"
         shift
         ;;
-      --orca)
-        OPT_ORCA="true"
-        shift
+      --browsers)
+        [ "$#" -ge 2 ] || { error "--browsers 需要指定参数"; exit 1; }
+        OPT_BROWSERS="$2"
+        shift 2
         ;;
-      --no-orca)
-        OPT_ORCA="false"
-        shift
-        ;;
+      --orca)         OPT_ORCA="true"; shift ;;
+      --no-orca)      OPT_ORCA="false"; shift ;;
+      --claude-code)  OPT_CLAUDE_CODE="true"; shift ;;
+      --no-claude-code) OPT_CLAUDE_CODE="false"; shift ;;
+      --codex)        OPT_CODEX="true"; shift ;;
+      --no-codex)     OPT_CODEX="false"; shift ;;
+      --agy)          OPT_AGY="true"; shift ;;
+      --no-agy)       OPT_AGY="false"; shift ;;
+      --dsh)          OPT_DSH="true"; shift ;;
+      --no-dsh)       OPT_DSH="false"; shift ;;
+      --magpie)       OPT_MAGPIE="true"; shift ;;
+      --no-magpie)    OPT_MAGPIE="false"; shift ;;
+      --vscode)       OPT_VSCODE="true"; shift ;;
+      --no-vscode)    OPT_VSCODE="false"; shift ;;
+      --flatpak)      OPT_FLATPAK="true"; shift ;;
+      --no-flatpak)   OPT_FLATPAK="false"; shift ;;
+      --bazaar)       OPT_BAZAAR="true"; shift ;;
+      --no-bazaar)    OPT_BAZAAR="false"; shift ;;
+      --qq)           OPT_QQ="true"; shift ;;
+      --no-qq)        OPT_QQ="false"; shift ;;
+      --wechat)       OPT_WECHAT="true"; shift ;;
+      --no-wechat)    OPT_WECHAT="false"; shift ;;
+      --steam)        OPT_STEAM="true"; shift ;;
+      --no-steam)     OPT_STEAM="false"; shift ;;
       --dry-run)
         DRY_RUN=1
         shift
@@ -112,6 +210,84 @@ parse_args() {
   done
 }
 
+# --- 远程自引导与只读目录自拷贝（支持 curl | bash 与 nix run 免下载直装）---
+
+# 当脚本通过 `curl ... | bash` 执行（本地无仓库目录）或位于只读 `/nix/store` 时，
+# 自动准备可写临时目录并在退出时由父进程 EXIT trap 彻底清理，实现本机零残留。
+bootstrap_if_needed() {
+  local script_source="${BASH_SOURCE[0]:-}"
+  local script_dir=""
+  if [ -n "$script_source" ] && [ -f "$script_source" ]; then
+    script_dir="$(cd -- "$(dirname -- "$script_source")" && pwd)"
+  fi
+
+  # 场景 A：通过管道执行（BASH_SOURCE[0] 为空）或脚本所在目录缺少 nixos/ 仓库内容
+  if [ -z "$script_dir" ] || [ ! -d "${script_dir}/nixos" ]; then
+    if [ "${IRANRAN_DOTS_BOOTSTRAPPED:-0}" = "1" ]; then
+      error "自引导后的临时目录仍缺少 nixos/ 配置目录，请检查仓库地址或分支名是否正确。"
+      exit 1
+    fi
+
+    local dots_repo="${OPT_REPO:-$DEFAULT_GITHUB_REPO}"
+    local dots_branch="${OPT_BRANCH:-$DEFAULT_GITHUB_BRANCH}"
+    local archive_url="https://github.com/${dots_repo}/archive/refs/heads/${dots_branch}.tar.gz"
+
+    TMP_WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/iranran-dots.XXXXXX")"
+    trap 'rm -rf "$TMP_WORKDIR"' EXIT
+
+    info "检测到远程一行命令直装模式，正在拉取配置归档: ${archive_url}"
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsSL "$archive_url" | tar -xz --strip-components=1 -C "$TMP_WORKDIR"
+    elif command -v wget >/dev/null 2>&1; then
+      wget -qO- "$archive_url" | tar -xz --strip-components=1 -C "$TMP_WORKDIR"
+    else
+      error "当前环境既没有 curl 也没有 wget，无法拉取远程配置归档。"
+      error "在最小化 NixOS 上建议直接使用零依赖命令: nix --extra-experimental-features \"nix-command flakes\" run github:${dots_repo}"
+      exit 1
+    fi
+
+    if [ ! -f "${TMP_WORKDIR}/install.sh" ] || [ ! -d "${TMP_WORKDIR}/nixos" ]; then
+      error "解压后的仓库内容不完整，请确认 ${archive_url} 可正常访问。"
+      exit 1
+    fi
+
+    # 切勿使用 exec：保持父进程存活以确保子脚本结束后触发 EXIT trap 自动清理 TMP_WORKDIR
+    local rc=0
+    if [ ! -t 0 ] && [ "$ASSUME_YES" -eq 0 ] && ( : </dev/tty ) 2>/dev/null; then
+      IRANRAN_DOTS_BOOTSTRAPPED=1 bash "${TMP_WORKDIR}/install.sh" "$@" </dev/tty || rc=$?
+    else
+      IRANRAN_DOTS_BOOTSTRAPPED=1 bash "${TMP_WORKDIR}/install.sh" "$@" || rc=$?
+    fi
+    exit "$rc"
+  fi
+
+  # 场景 B：从只读目录运行（如 `nix run github:iranran666/iranran-dots` 挂载的 /nix/store）
+  if [ ! -w "$script_dir" ]; then
+    if [ "${IRANRAN_DOTS_BOOTSTRAPPED:-0}" = "1" ]; then
+      error "临时工作目录不可写: ${script_dir}"
+      exit 1
+    fi
+
+    TMP_WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/iranran-dots.XXXXXX")"
+    trap 'rm -rf "$TMP_WORKDIR"' EXIT
+
+    info "检测到只读配置目录 (${script_dir})，正在复制到可写临时目录执行..."
+    cp -r "${script_dir}/." "${TMP_WORKDIR}/"
+    chmod -R u+w "$TMP_WORKDIR"
+
+    # 切勿使用 exec：确保退出时父进程 EXIT trap 自动删除临时目录，本地零残留
+    local rc=0
+    if [ ! -t 0 ] && [ "$ASSUME_YES" -eq 0 ] && ( : </dev/tty ) 2>/dev/null; then
+      IRANRAN_DOTS_BOOTSTRAPPED=1 bash "${TMP_WORKDIR}/install.sh" "$@" </dev/tty || rc=$?
+    else
+      IRANRAN_DOTS_BOOTSTRAPPED=1 bash "${TMP_WORKDIR}/install.sh" "$@" || rc=$?
+    fi
+    exit "$rc"
+  fi
+
+  REPO_ROOT="$script_dir"
+}
+
 # 命令执行包装器：--dry-run 模式下只打印待执行命令而不真正执行
 run_cmd() {
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -123,13 +299,13 @@ run_cmd() {
   fi
 }
 
-# 带默认值的文本输入提示（非交互标准输入时直接返回默认值）
+# 带默认值的文本输入提示（非交互或 --yes 时直接返回默认值）
 prompt_default() {
   local label="$1"
   local default_val="$2"
   local reply=""
 
-  if [ ! -t 0 ]; then
+  if ! is_interactive; then
     printf '%s' "$default_val"
     return 0
   fi
@@ -153,7 +329,7 @@ prompt_confirm() {
     hint="[y/N]"
   fi
 
-  if [ ! -t 0 ]; then
+  if ! is_interactive; then
     [ "$default_yes" = "Y" ]
     return
   fi
@@ -255,7 +431,7 @@ select_desktop_profile() {
     fi
   done
 
-  if [ ! -t 0 ]; then
+  if ! is_interactive; then
     info "非交互模式，默认选择: ${profiles[0]}" >&2
     printf '%s' "${profiles[0]}"
     return 0
@@ -272,35 +448,21 @@ select_desktop_profile() {
   done
 }
 
-# --- 交互式软件与浏览器选择 ---------------------------------------------------
+# --- 按用途分类的 4 大软件选择菜单 --------------------------------------------
 
-# 交互选择浏览器（支持空格/逗号分隔多选，直接回车默认仅选 firefox）
-select_browsers() {
-  local reply="" token normalized item
+# 将浏览器编号或名称字符串标准化并去重
+parse_browser_tokens() {
+  local raw="$1"
+  local normalized="${raw//,/ }"
+  local token item
   local -a selected=()
 
-  printf '\n--- 浏览器选择（支持单选或多选，空格/逗号分隔；直接回车默认仅选 firefox）---\n' >&2
-  printf '  [1] firefox         (默认，原生 Wayland)\n' >&2
-  printf '  [2] microsoft-edge  (Wayland + Fcitx5 IME)\n' >&2
-  printf '  [3] google-chrome   (Wayland + Fcitx5 IME)\n' >&2
-  printf '  [4] chromium        (Wayland + Fcitx5 IME)\n' >&2
-
-  if [ ! -t 0 ]; then
-    printf 'firefox'
-    return 0
-  fi
-
-  read -r -p "请输入浏览器编号 [1]: " reply || true
-  reply="${reply:-1}"
-  normalized="${reply//,/ }"
-
-  # 逐项解析并去重，同时兼容输入编号或浏览器名称
   for token in $normalized; do
     case "${token,,}" in
-      1|firefox)             item="firefox" ;;
-      2|microsoft-edge|edge) item="microsoft-edge" ;;
+      1|firefox)              item="firefox" ;;
+      2|microsoft-edge|edge)  item="microsoft-edge" ;;
       3|google-chrome|chrome) item="google-chrome" ;;
-      4|chromium)            item="chromium" ;;
+      4|chromium)             item="chromium" ;;
       *)
         warn "忽略无效浏览器选项: ${token}"
         continue
@@ -319,30 +481,55 @@ select_browsers() {
   printf '%s' "${selected[*]}"
 }
 
-# 交互选择常用软件（直接回车默认全选 flatpak/bazaar/steam/qq/wechat/orca；输入 none 或 0 全部跳过）
-select_optional_apps() {
+# 第 1 类：🌐 浏览器（Browsers）— 支持单选或多选，直接回车默认仅选 firefox
+select_browsers() {
+  local reply=""
+
+  if [ -n "$OPT_BROWSERS" ]; then
+    parse_browser_tokens "$OPT_BROWSERS"
+    return 0
+  fi
+
+  printf '\n--- [1/4] 🌐 浏览器（Browsers）— 支持单选或多选，直接回车默认仅选 firefox ---\n' >&2
+  printf '  [1] firefox         — Firefox（默认，官方 nixpkgs，原生 Wayland）\n' >&2
+  printf '  [2] microsoft-edge  — Microsoft Edge（官方 nixpkgs，Wayland + Fcitx5 IME）\n' >&2
+  printf '  [3] google-chrome   — Google Chrome（官方 nixpkgs，Wayland + Fcitx5 IME）\n' >&2
+  printf '  [4] chromium        — Chromium（官方 nixpkgs，Wayland + Fcitx5 IME）\n' >&2
+
+  if ! is_interactive; then
+    printf 'firefox'
+    return 0
+  fi
+
+  read -r -p "请输入浏览器编号（空格/逗号分隔）[1]: " reply || true
+  reply="${reply:-1}"
+  parse_browser_tokens "$reply"
+}
+
+# 第 2 类：🤖 AI 编程与效率工具（AI & Agent Tools）— 直接回车默认全选
+select_ai_tools() {
   local reply="" token normalized
-  local app_flatpak="false"
-  local app_bazaar="false"
-  local app_steam="false"
-  local app_qq="false"
-  local app_wechat="false"
   local app_orca="false"
+  local app_claude="false"
+  local app_codex="false"
+  local app_agy="false"
+  local app_dsh="false"
+  local app_magpie="false"
 
-  printf '\n--- 可选常用软件（直接回车默认全选；输入编号如 "1 2 3" 可部分选择，输入 none 跳过全部）---\n' >&2
-  printf '  [1] flatpak  — Flatpak 沙盒应用支持与 Flathub 源\n' >&2
-  printf '  [2] bazaar   — Bazaar (Flathub 现代图形应用商店，勾选时自动启用 flatpak)\n' >&2
-  printf '  [3] steam    — Steam 游戏平台（含 32 位图形驱动与局域网传输）\n' >&2
-  printf '  [4] qq       — Linux QQ（Wayland + Fcitx5 IME）\n' >&2
-  printf '  [5] wechat   — Linux 微信（通过 xwayland-satellite 运行）\n' >&2
-  printf '  [6] orca     — Orca AI Agent IDE（AppImage 原生直跑，支持应用内自更新）\n' >&2
+  printf '\n--- [2/4] 🤖 AI 编程与效率工具（AI & Agent Tools）— 直接回车默认全选，输入 none/0 跳过 ---\n' >&2
+  printf '  [1] orca        — Orca AI Agent IDE（官方 AppImage + 应用内自更新）\n' >&2
+  printf '  [2] claude-code — Claude Code 终端 Agent（官方 nixpkgs: pkgs.claude-code）\n' >&2
+  printf '  [3] codex       — OpenAI Codex 终端 Agent（官方 nixpkgs: pkgs.codex）\n' >&2
+  printf '  [4] agy         — Google Antigravity CLI（官方 nixpkgs: pkgs.antigravity-cli）\n' >&2
+  printf '  [5] dsh         — DeepSeek Harness + dsh-tui（官方 nixpkgs: pkgs.deepseek-harness + TUI 插件）\n' >&2
+  printf '  [6] magpie      — Magpie 多 AI 模型订阅与路由网关（作者官方 Flake: yetone/magpie-releases）\n' >&2
 
-  if [ ! -t 0 ]; then
+  if ! is_interactive; then
     printf 'true true true true true true'
     return 0
   fi
 
-  read -r -p "请选择需要安装的软件 [全部: 1 2 3 4 5 6]: " reply || true
+  read -r -p "请选择 AI 工具 [全部: 1 2 3 4 5 6]: " reply || true
   if [ -z "$reply" ] || [ "${reply,,}" = "all" ]; then
     printf 'true true true true true true'
     return 0
@@ -356,13 +543,54 @@ select_optional_apps() {
   normalized="${reply//,/ }"
   for token in $normalized; do
     case "${token,,}" in
-      1|flatpak)      app_flatpak="true" ;;
-      2|bazaar)       app_bazaar="true" ;;
-      3|steam)        app_steam="true" ;;
-      4|qq)           app_qq="true" ;;
-      5|wechat)       app_wechat="true" ;;
-      6|orca|orca-ide) app_orca="true" ;;
-      *)              warn "忽略无效软件选项: ${token}" ;;
+      1|orca|orca-ide)              app_orca="true" ;;
+      2|claude-code|claude)         app_claude="true" ;;
+      3|codex)                      app_codex="true" ;;
+      4|agy|antigravity|antigravity-cli) app_agy="true" ;;
+      5|dsh|dsh-tui|deepseek-harness) app_dsh="true" ;;
+      6|magpie)                     app_magpie="true" ;;
+      *)                            warn "忽略无效 AI 工具选项: ${token}" ;;
+    esac
+  done
+
+  printf '%s %s %s %s %s %s' "$app_orca" "$app_claude" "$app_codex" "$app_agy" "$app_dsh" "$app_magpie"
+}
+
+# 第 3 类：💻 开发工具与应用商店（Dev & App Store）— 直接回车默认全选
+select_dev_store_apps() {
+  local reply="" token normalized
+  local app_vscode="false"
+  local app_flatpak="false"
+  local app_bazaar="false"
+
+  printf '\n--- [3/4] 💻 开发工具与应用商店（Dev & App Store）— 直接回车默认全选，输入 none/0 跳过 ---\n' >&2
+  printf '  [1] vscode  — Visual Studio Code（官方 nixpkgs，Wayland + Fcitx5 IME）\n' >&2
+  printf '  [2] flatpak — Flatpak 沙盒支持与 Flathub 仓库（官方 services.flatpak）\n' >&2
+  printf '  [3] bazaar  — Bazaar 现代图形应用商店（官方 nixpkgs: pkgs.bazaar，勾选时自动启用 flatpak）\n' >&2
+
+  if ! is_interactive; then
+    printf 'true true true'
+    return 0
+  fi
+
+  read -r -p "请选择开发工具与应用商店 [全部: 1 2 3]: " reply || true
+  if [ -z "$reply" ] || [ "${reply,,}" = "all" ]; then
+    printf 'true true true'
+    return 0
+  fi
+
+  if [ "${reply,,}" = "none" ] || [ "$reply" = "0" ]; then
+    printf 'false false false'
+    return 0
+  fi
+
+  normalized="${reply//,/ }"
+  for token in $normalized; do
+    case "${token,,}" in
+      1|vscode|code) app_vscode="true" ;;
+      2|flatpak)     app_flatpak="true" ;;
+      3|bazaar)      app_bazaar="true" ;;
+      *)             warn "忽略无效开发/商店选项: ${token}" ;;
     esac
   done
 
@@ -372,7 +600,48 @@ select_optional_apps() {
     app_flatpak="true"
   fi
 
-  printf '%s %s %s %s %s %s' "$app_flatpak" "$app_bazaar" "$app_steam" "$app_qq" "$app_wechat" "$app_orca"
+  printf '%s %s %s' "$app_vscode" "$app_flatpak" "$app_bazaar"
+}
+
+# 第 4 类：💬 社交与游戏娱乐（Social & Gaming）— 直接回车默认全选
+select_social_gaming_apps() {
+  local reply="" token normalized
+  local app_qq="false"
+  local app_wechat="false"
+  local app_steam="false"
+
+  printf '\n--- [4/4] 💬 社交与游戏娱乐（Social & Gaming）— 直接回车默认全选，输入 none/0 跳过 ---\n' >&2
+  printf '  [1] qq     — Linux QQ（官方 nixpkgs: pkgs.qq，Wayland + Fcitx5 IME）\n' >&2
+  printf '  [2] wechat — Linux 微信（官方 nixpkgs: pkgs.wechat，通过 xwayland-satellite 运行）\n' >&2
+  printf '  [3] steam  — Steam 游戏平台（官方 programs.steam，含 32 位图形驱动与局域网传输）\n' >&2
+
+  if ! is_interactive; then
+    printf 'true true true'
+    return 0
+  fi
+
+  read -r -p "请选择社交与游戏娱乐软件 [全部: 1 2 3]: " reply || true
+  if [ -z "$reply" ] || [ "${reply,,}" = "all" ]; then
+    printf 'true true true'
+    return 0
+  fi
+
+  if [ "${reply,,}" = "none" ] || [ "$reply" = "0" ]; then
+    printf 'false false false'
+    return 0
+  fi
+
+  normalized="${reply//,/ }"
+  for token in $normalized; do
+    case "${token,,}" in
+      1|qq)     app_qq="true" ;;
+      2|wechat) app_wechat="true" ;;
+      3|steam)  app_steam="true" ;;
+      *)        warn "忽略无效社交/游戏选项: ${token}" ;;
+    esac
+  done
+
+  printf '%s %s %s' "$app_qq" "$app_wechat" "$app_steam"
 }
 
 # --- 本机环境探测辅助函数 -----------------------------------------------------
@@ -432,6 +701,21 @@ seed_file_if_missing() {
   run_cmd mkdir -p "$(dirname "$dst")"
   run_cmd cp "$src" "$dst"
   info "已初始化用户配置: ${dst}"
+}
+
+# 以目标普通用户身份执行用户级初始化命令（避免以 root 执行时误写入 /root）
+run_as_target_user() {
+  local target_user="$1"
+  shift
+  if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+    if [ -n "$target_user" ] && [ "$target_user" != "root" ] && id "$target_user" >/dev/null 2>&1; then
+      sudo -u "$target_user" -H "$@"
+    else
+      return 2
+    fi
+  else
+    "$@"
+  fi
 }
 
 # --- NixOS 专属部署流程 -------------------------------------------------------
@@ -518,7 +802,9 @@ install_nixos() {
     fi
   fi
 
-  # 第 4 步：选择需要安装的浏览器（默认 firefox）并拼装为 Nix 列表字面量
+  # 第 4 步：按用途分类依次选择 4 类软件（浏览器 / AI 工具 / 开发与商店 / 社交与游戏）
+
+  # 4.1 浏览器（默认仅 firefox）
   local selected_browsers_str
   selected_browsers_str="$(select_browsers)"
   local browsers_nix="" b
@@ -530,20 +816,41 @@ install_nixos() {
     fi
   done
 
-  # 第 5 步：选择可选常用软件（默认全选 flatpak / bazaar / steam / qq / wechat / orca）
-  local app_flatpak app_bazaar app_steam app_qq app_wechat app_orca
-  read -r app_flatpak app_bazaar app_steam app_qq app_wechat app_orca <<< "$(select_optional_apps)"
-  if [ -n "$OPT_ORCA" ]; then
-    app_orca="$OPT_ORCA"
-    info "已通过命令行参数设置 Orca: enableOrca=${app_orca}"
+  # 4.2 AI 编程与效率工具（默认全选）
+  local app_orca app_claude app_codex app_agy app_dsh app_magpie
+  read -r app_orca app_claude app_codex app_agy app_dsh app_magpie <<< "$(select_ai_tools)"
+  [ -n "$OPT_ORCA" ]        && app_orca="$OPT_ORCA"
+  [ -n "$OPT_CLAUDE_CODE" ] && app_claude="$OPT_CLAUDE_CODE"
+  [ -n "$OPT_CODEX" ]       && app_codex="$OPT_CODEX"
+  [ -n "$OPT_AGY" ]         && app_agy="$OPT_AGY"
+  [ -n "$OPT_DSH" ]         && app_dsh="$OPT_DSH"
+  [ -n "$OPT_MAGPIE" ]      && app_magpie="$OPT_MAGPIE"
+
+  # 4.3 开发工具与应用商店（默认全选）
+  local app_vscode app_flatpak app_bazaar
+  read -r app_vscode app_flatpak app_bazaar <<< "$(select_dev_store_apps)"
+  [ -n "$OPT_VSCODE" ]  && app_vscode="$OPT_VSCODE"
+  [ -n "$OPT_FLATPAK" ] && app_flatpak="$OPT_FLATPAK"
+  [ -n "$OPT_BAZAAR" ]  && app_bazaar="$OPT_BAZAAR"
+  if [ "$app_bazaar" = "true" ] && [ "$app_flatpak" = "false" ]; then
+    info "已启用 bazaar，自动联动开启 flatpak 依赖。"
+    app_flatpak="true"
   fi
 
-  # 生成并写入 nixos/<profile>/host.nix
+  # 4.4 社交与游戏娱乐（默认全选）
+  local app_qq app_wechat app_steam
+  read -r app_qq app_wechat app_steam <<< "$(select_social_gaming_apps)"
+  [ -n "$OPT_QQ" ]     && app_qq="$OPT_QQ"
+  [ -n "$OPT_WECHAT" ] && app_wechat="$OPT_WECHAT"
+  [ -n "$OPT_STEAM" ]  && app_steam="$OPT_STEAM"
+
+  # 第 5 步：生成并写入 nixos/<profile>/host.nix
   local host_nix_file="${profile_dir}/host.nix"
   local host_nix_content
   host_nix_content="$(cat <<EOF
 # 由 ./install.sh 自动生成的主机配置文件（目标主机: ${hostname}）
 {
+  # 基础主机与引导参数
   username = "${username}";
   hostname = "${hostname}";
   system = "${system_arch}";
@@ -555,20 +862,30 @@ install_nixos() {
 
   # 国内镜像源开关（true 时使用 USTC/TUNA Nix 缓存，保留官方源兜底）
   useMirror = ${use_mirror};
-  # 已选浏览器列表
+
+  # 1. 浏览器（Browsers，均来自官方 nixpkgs）
   browsers = [ ${browsers_nix} ];
 
-  # 可选常用软件开关
+  # 2. AI 编程与效率工具（AI & Agent Tools）
+  enableOrca = ${app_orca};
+  enableClaudeCode = ${app_claude};
+  enableCodex = ${app_codex};
+  enableAgy = ${app_agy};
+  enableDsh = ${app_dsh};
+  enableMagpie = ${app_magpie};
+
+  # 3. 开发工具与应用商店 & 4. 社交与游戏娱乐（均来自官方 nixpkgs）
   apps = {
+    # 开发工具与应用商店
+    vscode = ${app_vscode};
     flatpak = ${app_flatpak};
     bazaar = ${app_bazaar};
-    steam = ${app_steam};
+
+    # 社交与游戏娱乐
     qq = ${app_qq};
     wechat = ${app_wechat};
+    steam = ${app_steam};
   };
-
-  # 启用 NixOS AppImage 原生直跑支持并安装 Orca AI Agent IDE（保留应用内自动更新能力）
-  enableOrca = ${app_orca};
 }
 EOF
 )"
@@ -581,15 +898,20 @@ EOF
     info "已更新主机配置: ${host_nix_file}"
   fi
 
-  # 第 6 步：防踩坑 —— Nix Flakes 在 Git 仓库中会忽略未跟踪的新文件，
-  # 对新复制/生成的 hardware-configuration.nix 与 host.nix 执行 intent-to-add 使其对 Flake 可见
-  if command -v git >/dev/null 2>&1 && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  # 第 6 步：Flake 路径求值兼容处理
+  # - 若存在本地 .git 仓库：执行 git add --intent-to-add 避免 Flake 忽略未跟踪文件，使用 "<dir>#<host>"
+  # - 若无 .git（如远程 tarball 临时解压目录或 /nix/store 拷贝目录）：显式使用 "path:<dir>#<host>"
+  local flake_ref=""
+  if [ -e "${REPO_ROOT}/.git" ] && command -v git >/dev/null 2>&1 && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     info "标记 Flake 所需文件为 Git intent-to-add（避免 Flake 忽略未跟踪文件）..."
     run_cmd git -C "$REPO_ROOT" add --intent-to-add -- "$target_hw" "$host_nix_file"
+    flake_ref="${profile_dir}#${hostname}"
+  else
+    info "当前工作目录不含 .git，使用 path: 前缀确保 Nix Flakes 完整读取新生成的配置。"
+    flake_ref="path:${profile_dir}#${hostname}"
   fi
 
   # 第 7 步：执行 nixos-rebuild switch；若启用国内镜像，首次重建即附加 --option extra-substituters 立即加速
-  local flake_ref="${profile_dir}#${hostname}"
   local -a rebuild_cmd=(sudo nixos-rebuild switch --flake "$flake_ref")
   if [ "$use_mirror" = "true" ]; then
     rebuild_cmd+=(--option extra-substituters "$CN_NIX_SUBSTITUTERS")
@@ -629,6 +951,12 @@ EOF
     seed_file_if_missing "${profile_dir}/config/fcitx5/themes/Matugen/theme.conf" "${target_home}/.local/share/fcitx5/themes/Matugen/theme.conf"
   fi
 
+  # 识别目标普通用户，避免后续用户态初始化（dsh-setup / orca-setup）以 root 误写 /root
+  local target_user="${SUDO_USER:-${USER:-$username}}"
+  if [ "$target_user" = "root" ] && [ -n "$username" ] && [ "$username" != "root" ]; then
+    target_user="$username"
+  fi
+
   # 第 9 步：若启用了 Flatpak / Bazaar，自动添加 Flathub 远程源（启用镜像时切换至 SJTU 国内镜像）
   if [ "$app_flatpak" = "true" ] || [ "$app_bazaar" = "true" ]; then
     info "配置 Flatpak Flathub 远程源..."
@@ -655,42 +983,39 @@ EOF
     fi
   fi
 
-  # 第 10 步：可选立即初始化 DeepSeek Harness (dsh 与 dsh-tui)
-  if [ "$DRY_RUN" -eq 1 ]; then
-    info "[DRY-RUN] 实际重建后可运行 dsh-setup 初始化 DeepSeek Harness (dsh + dsh-tui)。"
-  elif command -v dsh-setup >/dev/null 2>&1; then
-    if prompt_confirm "是否现在联网运行 dsh-setup 安装 DeepSeek Harness (dsh + dsh-tui)？" "Y"; then
-      if [ "${EUID:-$(id -u)}" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
-        sudo -u "$SUDO_USER" -H dsh-setup || warn "dsh-setup 执行失败，稍后可在终端手动运行 dsh-setup 重试。"
+  # 第 10 步：若勾选了 dsh，可选立即初始化 dsh-tui 社区插件（核心 dsh 已由官方 pkgs.deepseek-harness 原生安装）
+  if [ "$app_dsh" = "true" ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      info "[DRY-RUN] 实际重建后将以用户 ${target_user} 身份运行 dsh-setup 为官方 dsh 注册 dsh-tui 插件。"
+    elif command -v dsh-setup >/dev/null 2>&1; then
+      if prompt_confirm "是否现在联网运行 dsh-setup 为 DeepSeek Harness 注册 dsh-tui 插件？" "Y"; then
+        local dsh_rc=0
+        run_as_target_user "$target_user" dsh-setup || dsh_rc=$?
+        if [ "$dsh_rc" -eq 2 ]; then
+          warn "检测到当前为 root 且未能识别目标普通用户，已跳过自动注册；请切换普通用户后执行 dsh-setup。"
+        elif [ "$dsh_rc" -ne 0 ]; then
+          warn "dsh-setup 执行失败，稍后可在终端手动运行 dsh-setup 重试。"
+        fi
       else
-        dsh-setup || warn "dsh-setup 执行失败，稍后可在终端手动运行 dsh-setup 重试。"
+        info "已跳过 dsh-setup；首次在终端运行 dsh-tui 时会自动注册插件。"
       fi
     else
-      info "已跳过 dsh-setup；首次在终端运行 dsh 或 dsh-tui 时会自动初始化。"
+      info "提示：重新登录或打开新终端后，可运行 dsh-setup 注册 dsh-tui 插件。"
     fi
-  else
-    info "提示：重新登录或打开新终端后，可运行 dsh-setup 初始化 dsh 与 dsh-tui。"
   fi
 
-  # 第 11 步：若勾选了 Orca，以目标普通用户身份下载最新 AppImage 并生成 .desktop 快捷方式（避免写入 /root/Applications）
+  # 第 11 步：若勾选了 Orca，以目标普通用户身份下载最新 AppImage 并生成 .desktop 快捷方式
   if [ "$app_orca" = "true" ]; then
-    local orca_target_user="${SUDO_USER:-${USER:-$username}}"
-    if [ "$orca_target_user" = "root" ] && [ -n "$username" ] && [ "$username" != "root" ]; then
-      orca_target_user="$username"
-    fi
-
     if [ "$DRY_RUN" -eq 1 ]; then
-      info "[DRY-RUN] 实际重建后将以用户 ${orca_target_user} 身份运行 orca-setup 下载最新 orca-linux.AppImage 并生成 ~/.local/share/applications/orca.desktop。"
+      info "[DRY-RUN] 实际重建后将以用户 ${target_user} 身份运行 orca-setup 下载最新 orca-linux.AppImage 并生成 ~/.local/share/applications/orca.desktop。"
     elif command -v orca-setup >/dev/null 2>&1; then
       if prompt_confirm "是否现在联网运行 orca-setup 下载最新 Orca AppImage 并生成桌面快捷方式？" "Y"; then
-        if [ "${EUID:-$(id -u)}" -eq 0 ]; then
-          if [ -n "$orca_target_user" ] && [ "$orca_target_user" != "root" ] && id "$orca_target_user" >/dev/null 2>&1; then
-            sudo -u "$orca_target_user" -H orca-setup || warn "orca-setup 下载失败（可能是网络暂无法访问 GitHub），不影响系统安装；请稍后以普通用户执行 orca-setup 即可。"
-          else
-            warn "检测到当前为 root 且未能识别目标普通用户，已跳过自动下载以避免写入 /root/Applications；请切换普通用户后执行 orca-setup。"
-          fi
-        else
-          orca-setup || warn "orca-setup 下载失败（可能是网络暂无法访问 GitHub），不影响系统安装；请稍后在终端执行 orca-setup 即可。"
+        local orca_rc=0
+        run_as_target_user "$target_user" orca-setup || orca_rc=$?
+        if [ "$orca_rc" -eq 2 ]; then
+          warn "检测到当前为 root 且未能识别目标普通用户，已跳过自动下载以避免写入 /root/Applications；请切换普通用户后执行 orca-setup。"
+        elif [ "$orca_rc" -ne 0 ]; then
+          warn "orca-setup 下载失败（可能是网络暂无法访问 GitHub），不影响系统安装；请稍后以普通用户执行 orca-setup 即可。"
         fi
       else
         info "已跳过 orca-setup；稍后可随时运行 orca-setup 下载，或直接运行 orca-ide 自动初始化。"
@@ -700,21 +1025,31 @@ EOF
     fi
   fi
 
-  # 输出部署摘要与后续操作指引
+  # 按 4 大用途分类输出部署摘要与后续操作指引
   printf '\n============================================================\n'
   info "NixOS (${profile_name}) 配置部署完成！"
   printf '已选配置摘要:\n'
-  printf '  - 镜像源加速: %s\n' "$use_mirror"
-  printf '  - 浏览器:     %s\n' "$selected_browsers_str"
-  printf '  - 可选软件:   flatpak=%s bazaar=%s steam=%s qq=%s wechat=%s orca=%s\n' \
-    "$app_flatpak" "$app_bazaar" "$app_steam" "$app_qq" "$app_wechat" "$app_orca"
+  printf '  - 镜像源加速:         %s\n' "$use_mirror"
+  printf '  - Flake 引用路径:     %s\n' "$flake_ref"
+  printf '  [1] 🌐 浏览器:        %s\n' "$selected_browsers_str"
+  printf '  [2] 🤖 AI 编程工具:   orca=%s claude-code=%s codex=%s agy=%s dsh=%s magpie=%s\n' \
+    "$app_orca" "$app_claude" "$app_codex" "$app_agy" "$app_dsh" "$app_magpie"
+  printf '  [3] 💻 开发与商店:    vscode=%s flatpak=%s bazaar=%s\n' \
+    "$app_vscode" "$app_flatpak" "$app_bazaar"
+  printf '  [4] 💬 社交与游戏:    qq=%s wechat=%s steam=%s\n' \
+    "$app_qq" "$app_wechat" "$app_steam"
   printf '下一步建议:\n'
   printf '  1. 重启系统以进入 Dux Greeter + Niri 桌面会话。\n'
   printf '  2. 登录后可在终端运行 dms setup colors / dms setup layout（勿覆盖自定义快捷键）。\n'
-  printf '  3. 使用 DeepSeek Harness 前请设置 DEEPSEEK_API_KEY，并运行 dsh 或 dsh-tui。\n'
-  printf '  4. Fcitx5 雾凇拼音切换快捷键为 Super+空格（或轻按左右 Shift）。\n'
+  printf '  3. Fcitx5 雾凇拼音切换快捷键为 Super+空格（或轻按左右 Shift）。\n'
+  if [ "$app_dsh" = "true" ]; then
+    printf '  4. 使用 DeepSeek Harness 前请设置 DEEPSEEK_API_KEY，并运行 dsh 或 dsh-tui。\n'
+  fi
   if [ "$app_orca" = "true" ]; then
-    printf '  5. 启动 Orca AI Agent IDE：按 Super+Z 搜索 Orca，或在终端运行 orca-ide（重新下载或刷新快捷方式可运行 orca-setup）。\n'
+    printf '  5. 启动 Orca AI Agent IDE：按 Super+Z 搜索 Orca，或在终端运行 orca-ide（更新/重装可运行 orca-setup）。\n'
+  fi
+  if [ "$app_claude" = "true" ] || [ "$app_codex" = "true" ] || [ "$app_agy" = "true" ] || [ "$app_magpie" = "true" ]; then
+    printf '  6. 其余已启用 AI 工具可直接在终端或开始菜单启动（claude / codex / agy / magpie）。\n'
   fi
   printf '============================================================\n'
 }
@@ -723,6 +1058,7 @@ EOF
 
 main() {
   parse_args "$@"
+  bootstrap_if_needed "$@"
 
   local os_id
   os_id="$(detect_os)"

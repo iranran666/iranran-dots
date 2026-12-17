@@ -1,4 +1,4 @@
-# Fcitx5 + Rime 雾凇拼音 (rime-ice) 中文输入法模块
+# Fcitx5 + Rime 雾凇拼音 (rime-ice) 中文输入法模块（全部采用官方 nixpkgs 原生包）
 # 配置风格与快捷键参考 SHORiN-KiWATA/shorin-dux-niri，并针对 NixOS Wayland 环境做了非破坏性适配
 {
   config,
