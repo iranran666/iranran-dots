@@ -44,6 +44,12 @@ in
   # 允许安装非自由软件（antigravity-cli、claude-code、VS Code、Chrome/Edge、Steam、QQ、微信及硬件固件均依赖此项）
   nixpkgs.config.allowUnfree = true;
 
+  # 开启 Zram 内存压缩交换分区，防止低内存机器在桌面与多应用并发时触发 OOM
+  zramSwap = {
+    enable = lib.mkDefault true;
+    memoryPercent = lib.mkDefault 50;
+  };
+
   # 系统引导器：根据 host.nix 中的 efi 字段自动适配 UEFI (systemd-boot) 或 BIOS (GRUB)
   boot.loader = lib.mkMerge [
     (lib.mkIf useEfi {
