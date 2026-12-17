@@ -1,0 +1,10 @@
+# Rime 雾凇拼音 (rime-ice) 用户默认补丁配置
+# 说明：nixpkgs 中的 pkgs.rime-ice 为避免与基础 rime-data 的 default.yaml 冲突，
+# 已将上游 default.yaml 重命名为 rime_ice_suggestion.yaml；
+# 通过下方 __include 即可一次性启用完整雾凇拼音方案与按键规则，并默认加载 rime_ice。
+patch:
+  # 引入雾凇拼音推荐配置（候选页大小、中西文切换、标点、快捷键等）
+  __include: rime_ice_suggestion:/
+  # 输入方案列表：默认启用雾凇全拼（如需小鹤双拼等可在此处追加方案名）
+  schema_list:
+    - schema: rime_ice

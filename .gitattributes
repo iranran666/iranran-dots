@@ -1,0 +1,15 @@
+# Git 换行符规范：强制本仓库所有文本文件统一使用 Unix 风格 LF (\n) 换行符
+# 避免在 Windows 下编辑或检出时引入 CRLF (\r\n)，导致 Linux 上脚本与配置解析失败
+* text=auto eol=lf
+
+# Shell 脚本、Nix 配置、Niri KDL 与常见配置文件显式锁定 LF
+*.sh text eol=lf
+*.nix text eol=lf
+*.kdl text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.conf text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+DESCRIPTION text eol=lf

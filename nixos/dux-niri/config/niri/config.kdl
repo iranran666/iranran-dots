@@ -1,0 +1,387 @@
+// iranran-dots (nixos/dux-niri) Niri 合成器配置文件
+// 官方文档参考: https://yalter.github.io/niri/Configuration:-Introduction.html
+// Dux 集成文档: https://duxlabs.dev/docs/dms/compositors
+//
+// 架构与自启说明:
+// - Dux 全家桶后台服务（dms.service / dfiles.service / dcal.service / dsearch.service）
+//   及图形 Polkit 认证代理（polkit-gnome-authentication-agent-1）由 NixOS systemd 用户服务
+//   绑定到 graphical-session.target 随 Niri 会话自动启动，无需在此重复 spawn。
+// - xwayland-satellite 已预装在 PATH 中，Niri 25.08+ 会在打开 X11 应用（如 Steam、微信）时按需拉起。
+// - 下方通过 `spawn-at-startup "fcitx5" "-d" "--replace"` 启动 Fcitx5，确保继承完整 Wayland 环境变量且不重复。
+// - 本文件刻意不绑定 Mod+Space，将 Super+空格 专留给 Fcitx5 切换中英文输入法。
+// - Niri 原生鼠标拖拽操作（按住 Mod/Super 键）:
+//     * Super + 左键拖拽 : 移动窗口
+//     * Super + 右键拖拽 : 调整窗口大小
+//     * 总览视图（Super+G / Super+O）下: 左键拖移窗口、滚轮上下切换工作区
+
+// === 输入设备配置（键盘、触控板、鼠标）===
+input {
+    keyboard {
+        xkb {
+            // 默认美式键盘布局
+            layout "us"
+        }
+        // 登录时默认开启小键盘 NumLock
+        numlock
+    }
+
+    touchpad {
+        // 轻触点击
+        tap
+        // 自然滚动方向
+        natural-scroll
+        // 打字时自动禁用触控板防误触
+        dwt
+    }
+
+    mouse {
+    }
+
+    // 切换窗口聚焦时将鼠标光标移动到新窗口中心
+    warp-mouse-to-focus
+    // 鼠标悬停跟随聚焦（仅在不需要滚动屏幕的范围内生效）
+    focus-follows-mouse max-scroll-amount="0%"
+}
+
+// === 显示器输出占位说明 ===
+// 如需为特定显示器单独设置分辨率、刷新率或缩放比，可取消注释并按 `niri msg outputs` 名称调整：
+// output "eDP-1" {
+//     mode "1920x1080@60.000"
+//     scale 1.0
+// }
+
+// === 窗口布局与视觉外观 ===
+layout {
+    // 窗口列间距（像素）
+    gaps 8
+    // 切换焦点时不强制将当前列居中
+    center-focused-column "never"
+
+    // 背景设为透明，使 DMS 壁纸与模糊背景层能正确显示在 Niri 总览（Overview）后面
+    background-color "transparent"
+
+    // Super+R 按预设循环切换的列宽比例
+    preset-column-widths {
+        proportion 0.33333
+        proportion 0.5
+        proportion 0.66667
+    }
+
+    // 新打开窗口的默认列宽（占屏幕一半）
+    default-column-width {
+        proportion 0.5
+    }
+
+    // 窗口聚焦边框指示环（会被 DMS 动态配色片段 dms/colors.kdl 覆盖更新）
+    focus-ring {
+        width 2
+        active-color "#7fc8ff"
+        inactive-color "#505050"
+    }
+
+    // 默认关闭常驻外边框，仅保留聚焦环
+    border {
+        off
+    }
+
+    // 窗口柔和阴影
+    shadow {
+        on
+        softness 24
+        spread 4
+        offset x=0 y=4
+        color "#00000070"
+    }
+}
+
+// 要求应用尽量隐藏冗余客户端标题栏（CSD），获得更清爽的平铺观感
+prefer-no-csd
+
+// 截图默认保存路径
+screenshot-path "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
+
+// 动画配置（留空即使用 Niri 默认平滑弹簧动画）
+animations {
+}
+
+// === Niri 会话环境变量 ===
+// 确保由 Niri 启动的终端、浏览器、Electron、Qt 与 XWayland 应用都能正确使用 Wayland 与 Fcitx5
+environment {
+    XDG_CURRENT_DESKTOP "niri"
+    QT_QPA_PLATFORM "wayland"
+    QT_QPA_PLATFORMTHEME "gtk3"
+    QT_QPA_PLATFORMTHEME_QT6 "gtk3"
+    NIXOS_OZONE_WL "1"
+    ELECTRON_OZONE_PLATFORM_HINT "auto"
+    XMODIFIERS "@im=fcitx"
+    QT_IM_MODULES "wayland;fcitx"
+    SDL_IM_MODULE "fcitx"
+}
+
+// === 会话开机自启项 ===
+// 启动 Fcitx5 输入法守护进程（--replace 可安全接管 XDG 自启动实例，防止重复冲突）
+spawn-at-startup "fcitx5" "-d" "--replace"
+// 启动 Wayland 剪贴板文本与图片历史监听（供 cliphist / DMS 剪贴板面板调用）
+spawn-at-startup "wl-paste" "--type" "text" "--watch" "cliphist" "store"
+spawn-at-startup "wl-paste" "--type" "image" "--watch" "cliphist" "store"
+
+// === 图层规则（壁纸与总览背景整合）===
+// 将 Quickshell (DMS) 壁纸层放入 Niri Overview 背景中
+layer-rule {
+    match namespace="^quickshell$"
+    place-within-backdrop true
+}
+
+// 若在 DMS 中启用了壁纸模糊层，同样放入 Overview 背景
+layer-rule {
+    match namespace="^dms:blurwallpaper$"
+    place-within-backdrop true
+}
+
+// === 窗口规则（圆角、终端与浮动弹窗）===
+// 全局窗口 12px 圆角并裁剪内部渲染
+window-rule {
+    geometry-corner-radius 12
+    clip-to-geometry true
+}
+
+// 终端类应用不绘制边框底色，避免半透明终端出现底色残影
+window-rule {
+    match app-id=r#"^kitty$"#
+    match app-id=r#"^org\.wezfurlong\.wezterm$"#
+    match app-id=r#"^Alacritty$"#
+    match app-id=r#"^com\.mitchellh\.ghostty$"#
+    draw-border-with-background false
+}
+
+// Dux Shell 弹窗与设置界面默认以浮动窗口打开
+window-rule {
+    match app-id=r#"^dev\.duxlabs\.shell$"#
+    open-floating true
+}
+
+// Firefox 画中画窗口默认浮动显示
+window-rule {
+    match app-id=r#"firefox$"# title="^Picture-in-Picture$"
+    open-floating true
+}
+
+// === 快捷键绑定 ===
+// 注意：Mod 在真机 TTY 会话下等同于 Super (Win) 键；此处刻意不绑定 Mod+Space（留给 Fcitx5）
+binds {
+    // --- 帮助与常用应用启动 ---
+    // Super+Shift+/：打开内置快捷键教程浮层
+    Mod+Shift+Slash hotkey-overlay-title="快捷键教程 / Hotkey Overlay" {
+        show-hotkey-overlay;
+    }
+
+    // Super+T / Super+Enter：打开默认终端 kitty
+    Mod+T hotkey-overlay-title="打开终端 (kitty)" {
+        spawn "kitty";
+    }
+    Mod+Return hotkey-overlay-title="打开终端 (kitty)" {
+        spawn "kitty";
+    }
+
+    // Super+E：打开 Dux Files 文档管理器
+    Mod+E hotkey-overlay-title="打开文件管理器 (Dux Files)" {
+        spawn "dfiles";
+    }
+
+    // Super+Z：打开 DMS 开始菜单 / 应用启动器（Spotlight）
+    Mod+Z hotkey-overlay-title="开始菜单 / 应用启动器 (DMS Spotlight)" {
+        spawn "dms" "ipc" "call" "spotlight" "toggle";
+    }
+
+    // Super+Alt+V：开关 DMS 剪贴板历史面板
+    Mod+Alt+V hotkey-overlay-title="开关剪贴板 (DMS Clipboard)" {
+        spawn "dms" "ipc" "call" "clipboard" "toggle";
+    }
+
+    // --- 窗口与布局控制 ---
+    // Super+Q：关闭当前聚焦窗口
+    Mod+Q repeat=false hotkey-overlay-title="关闭窗口" {
+        close-window;
+    }
+
+    // Super+R / Super+Shift+R：按预设比例正/反向切换列宽
+    Mod+R hotkey-overlay-title="按预设切换列宽" {
+        switch-preset-column-width;
+    }
+    Mod+Shift+R hotkey-overlay-title="反向切换预设列宽" {
+        switch-preset-column-width-back;
+    }
+
+    // Super+F：最大化当前列；Super+Alt+F：窗口全屏
+    Mod+F hotkey-overlay-title="最大化列" {
+        maximize-column;
+    }
+    Mod+Alt+F hotkey-overlay-title="全屏窗口" {
+        fullscreen-window;
+    }
+
+    // Super+G / Super+O：开关工作区总览（Overview）
+    Mod+G repeat=false hotkey-overlay-title="切换总览 (Overview)" {
+        toggle-overview;
+    }
+    Mod+O repeat=false hotkey-overlay-title="切换总览 (Overview)" {
+        toggle-overview;
+    }
+
+    // Super+V：切换当前窗口浮动/平铺状态；Super+N：在浮动层与平铺层之间切换焦点
+    Mod+V hotkey-overlay-title="切换浮动窗口" {
+        toggle-window-floating;
+    }
+    Mod+N hotkey-overlay-title="切换浮动/平铺窗口聚焦" {
+        switch-focus-between-floating-and-tiling;
+    }
+
+    // --- 窗口聚焦与列间移动 ---
+    // Super+H / Super+L（及方向键）：左右切换列焦点；Super+J / K：列内上下切换窗口焦点
+    Mod+H hotkey-overlay-title="向左切换聚焦" {
+        focus-column-left;
+    }
+    Mod+L hotkey-overlay-title="向右切换聚焦" {
+        focus-column-right;
+    }
+    Mod+J { focus-window-down; }
+    Mod+K { focus-window-up; }
+    Mod+Left  { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+Down  { focus-window-down; }
+    Mod+Up    { focus-window-up; }
+
+    // Super+A / Super+D：向左/向右移动窗口，或在相邻列之间合入/移出窗口
+    Mod+A hotkey-overlay-title="向左移动/合并窗口" {
+        consume-or-expel-window-left;
+    }
+    Mod+D hotkey-overlay-title="向右移动/合并窗口" {
+        consume-or-expel-window-right;
+    }
+
+    // --- 工作区切换（对齐 Shorin-Niri 与 Niri 习惯）---
+    // Super+U：切换到下方工作区；Super+I：切换到上方工作区
+    Mod+U hotkey-overlay-title="切换到下方工作区" {
+        focus-workspace-down;
+    }
+    Mod+I hotkey-overlay-title="切换到上方工作区" {
+        focus-workspace-up;
+    }
+    // Super+Shift+U / I：将当前列移动到下/上方工作区
+    Mod+Shift+U { move-column-to-workspace-down; }
+    Mod+Shift+I { move-column-to-workspace-up; }
+
+    // Super+1~9：直达指定编号工作区；Super+Ctrl+1~9：将当前列发送到指定工作区
+    Mod+1 { focus-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+    Mod+3 { focus-workspace 3; }
+    Mod+4 { focus-workspace 4; }
+    Mod+5 { focus-workspace 5; }
+    Mod+6 { focus-workspace 6; }
+    Mod+7 { focus-workspace 7; }
+    Mod+8 { focus-workspace 8; }
+    Mod+9 { focus-workspace 9; }
+    Mod+Ctrl+1 { move-column-to-workspace 1; }
+    Mod+Ctrl+2 { move-column-to-workspace 2; }
+    Mod+Ctrl+3 { move-column-to-workspace 3; }
+    Mod+Ctrl+4 { move-column-to-workspace 4; }
+    Mod+Ctrl+5 { move-column-to-workspace 5; }
+    Mod+Ctrl+6 { move-column-to-workspace 6; }
+    Mod+Ctrl+7 { move-column-to-workspace 7; }
+    Mod+Ctrl+8 { move-column-to-workspace 8; }
+    Mod+Ctrl+9 { move-column-to-workspace 9; }
+
+    // --- 鼠标滚轮导航 ---
+    // Super + 滚轮：左右切换列聚焦（150ms 冷却防过快连滚）
+    Mod+WheelScrollUp cooldown-ms=150 hotkey-overlay-title="滚轮向左切换聚焦" {
+        focus-column-left;
+    }
+    Mod+WheelScrollDown cooldown-ms=150 hotkey-overlay-title="滚轮向右切换聚焦" {
+        focus-column-right;
+    }
+
+    // Super + Shift + 滚轮：上下切换工作区（150ms 冷却防连切多页）
+    Mod+Shift+WheelScrollUp cooldown-ms=150 hotkey-overlay-title="滚轮切换上方工作区" {
+        focus-workspace-up;
+    }
+    Mod+Shift+WheelScrollDown cooldown-ms=150 hotkey-overlay-title="滚轮切换下方工作区" {
+        focus-workspace-down;
+    }
+
+    // --- 截图 ---
+    // Super+Alt+A 或 Print：交互式选区截图；Ctrl+Print 全屏；Alt+Print 当前窗口
+    Mod+Alt+A hotkey-overlay-title="区域截图" {
+        screenshot;
+    }
+    Print hotkey-overlay-title="区域截图" {
+        screenshot;
+    }
+    Ctrl+Print hotkey-overlay-title="全屏截图" {
+        screenshot-screen;
+    }
+    Alt+Print hotkey-overlay-title="当前窗口截图" {
+        screenshot-window;
+    }
+
+    // --- DMS 工具、多媒体键与会话控制 ---
+    // Super+Alt+L：调用 DMS 锁屏；Super+,：打开 DMS 设置面板
+    Mod+Alt+L hotkey-overlay-title="锁屏 (DMS Lock)" {
+        spawn "dms" "ipc" "call" "lock" "lock";
+    }
+    Mod+Comma hotkey-overlay-title="DMS 设置" {
+        spawn "dms" "ipc" "call" "settings" "focusOrToggle";
+    }
+
+    // 音量与麦克风静音控制（锁屏状态下亦允许调节）
+    XF86AudioRaiseVolume allow-when-locked=true {
+        spawn "dms" "ipc" "call" "audio" "increment" "5";
+    }
+    XF86AudioLowerVolume allow-when-locked=true {
+        spawn "dms" "ipc" "call" "audio" "decrement" "5";
+    }
+    XF86AudioMute allow-when-locked=true {
+        spawn "dms" "ipc" "call" "audio" "mute";
+    }
+    XF86AudioMicMute allow-when-locked=true {
+        spawn "dms" "ipc" "call" "mic" "mute";
+    }
+
+    // MPRIS 媒体播放控制（播放/暂停、上一曲、下一曲）
+    XF86AudioPlay allow-when-locked=true {
+        spawn "dms" "ipc" "call" "mpris" "playPause";
+    }
+    XF86AudioPause allow-when-locked=true {
+        spawn "dms" "ipc" "call" "mpris" "playPause";
+    }
+    XF86AudioNext allow-when-locked=true {
+        spawn "dms" "ipc" "call" "mpris" "next";
+    }
+    XF86AudioPrev allow-when-locked=true {
+        spawn "dms" "ipc" "call" "mpris" "previous";
+    }
+
+    // 屏幕亮度调节（锁屏状态下亦允许调节）
+    XF86MonBrightnessUp allow-when-locked=true {
+        spawn "dms" "ipc" "call" "brightness" "increment" "5" "";
+    }
+    XF86MonBrightnessDown allow-when-locked=true {
+        spawn "dms" "ipc" "call" "brightness" "decrement" "5" "";
+    }
+
+    // Super+Escape：远程桌面或虚拟机劫持快捷键时的逃生开关
+    Mod+Escape allow-inhibiting=false hotkey-overlay-title="切换快捷键抑制" {
+        toggle-keyboard-shortcuts-inhibit;
+    }
+    // Super+Shift+E：带确认提示地退出 Niri 会话
+    Mod+Shift+E hotkey-overlay-title="退出 Niri 会话" {
+        quit;
+    }
+}
+
+// === 引入 DMS 生成的视觉配置片段（可选文件，缺失时不影响 Niri 启动）===
+// 刻意不引入 dms/binds.kdl 与 dms/binds-next.kdl，以防止其覆盖上方自定义快捷键
+// （尤其是保证 Super+空格 留给 Fcitx5、Super+V 保留为切换浮动窗口）
+include optional=true "dms/colors.kdl"
+include optional=true "dms/layout.kdl"
+include optional=true "dms/alttab.kdl"
+include optional=true "dms/windowrules.kdl"
