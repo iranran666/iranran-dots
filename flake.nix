@@ -1,9 +1,10 @@
 {
-  description = "iranran-dots: 免下载零依赖一键安装入口（支持 nix run github:iranran666/iranran-dots）";
+  description = "iranran-dots: 免下载零依赖一键安装入口（支持通过归档直链 nix run --no-write-lock-file 启动）";
 
-  # 仅依赖官方 nixpkgs (nixos-unstable)，保持根目录安装入口轻量、零外部依赖
+  # 使用 NixOS 官方通道 CDN 归档直链，彻底避免未登录访问 api.github.com 触发 403 限流，
+  # 且 100% 命中官方与国内镜像二进制缓存，保持根目录安装入口轻量、零外部依赖
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz";
   };
 
   outputs =
@@ -39,8 +40,9 @@
           ];
           installer = pkgs.writeShellScriptBin "iranran-dots-install" ''
             set -euo pipefail
-            # 将 Nix 提供的标准工具置于 PATH 前列，同时保留宿主机 PATH（确保 sudo / nixos-rebuild 等系统命令可用）
-            export PATH="${runtimePath}''${PATH:+:$PATH}"
+            # 必须保留 NixOS setuid 包装器目录（/run/wrappers/bin，含 sudo）与宿主机原有 PATH（含 nixos-rebuild）在前，
+            # 仅将 Nix 提供的 GNU 基础工具链置于末尾作兜底，避免遮蔽系统关键命令。
+            export PATH="/run/wrappers/bin''${PATH:+:$PATH}:${runtimePath}"
             exec ${pkgs.bash}/bin/bash "${self}/install.sh" "$@"
           '';
         in
@@ -54,7 +56,7 @@
         }
       );
 
-      # 导出 `nix run github:iranran666/iranran-dots` 默认入口
+      # 导出 `nix --extra-experimental-features 'nix-command flakes' run --no-write-lock-file 'https://github.com/iranran666/iranran-dots/archive/master.tar.gz'` 默认入口
       apps = forAllSystems (
         system:
         let

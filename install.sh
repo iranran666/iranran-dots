@@ -9,7 +9,7 @@
 #
 # 免下载一行命令直装:
 #   curl -fsSL https://raw.githubusercontent.com/iranran666/iranran-dots/master/install.sh | bash
-#   nix --extra-experimental-features "nix-command flakes" run github:iranran666/iranran-dots
+#   nix --extra-experimental-features 'nix-command flakes' run --no-write-lock-file 'https://github.com/iranran666/iranran-dots/archive/master.tar.gz'
 #
 # 常用参数:
 #   --os <id>              手动指定系统目录（默认自动读取 /etc/os-release 中的 ID）
@@ -87,7 +87,7 @@ iranran-dots 安装脚本（支持免下载一行命令直装）
   ./install.sh [选项]
   curl -fsSL https://raw.githubusercontent.com/iranran666/iranran-dots/master/install.sh | bash
   curl -fsSL https://raw.githubusercontent.com/iranran666/iranran-dots/master/install.sh | bash -s -- --mirror --yes
-  nix --extra-experimental-features "nix-command flakes" run github:iranran666/iranran-dots
+  nix --extra-experimental-features 'nix-command flakes' run --no-write-lock-file 'https://github.com/iranran666/iranran-dots/archive/master.tar.gz'
 
 通用选项:
   --os <id>              指定系统目录（默认自动读取 /etc/os-release 中的 ID，如 nixos）
@@ -233,7 +233,7 @@ bootstrap_if_needed() {
     local archive_url="https://github.com/${dots_repo}/archive/refs/heads/${dots_branch}.tar.gz"
 
     TMP_WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/iranran-dots.XXXXXX")"
-    trap 'rm -rf "$TMP_WORKDIR"' EXIT
+    trap 'chmod -R u+w "$TMP_WORKDIR" 2>/dev/null || true; rm -rf "$TMP_WORKDIR"' EXIT
 
     info "检测到远程一行命令直装模式，正在拉取配置归档: ${archive_url}"
     if command -v curl >/dev/null 2>&1; then
@@ -242,7 +242,7 @@ bootstrap_if_needed() {
       wget -qO- "$archive_url" | tar -xz --strip-components=1 -C "$TMP_WORKDIR"
     else
       error "当前环境既没有 curl 也没有 wget，无法拉取远程配置归档。"
-      error "在最小化 NixOS 上建议直接使用零依赖命令: nix --extra-experimental-features \"nix-command flakes\" run github:${dots_repo}"
+      error "在最小化 NixOS 上建议直接使用零依赖命令: nix --extra-experimental-features 'nix-command flakes' run --no-write-lock-file 'https://github.com/${dots_repo}/archive/${dots_branch}.tar.gz'"
       exit 1
     fi
 
@@ -261,18 +261,19 @@ bootstrap_if_needed() {
     exit "$rc"
   fi
 
-  # 场景 B：从只读目录运行（如 `nix run github:iranran666/iranran-dots` 挂载的 /nix/store）
-  if [ ! -w "$script_dir" ]; then
+  # 场景 B：从只读目录运行（如 `nix run` 挂载的只读 /nix/store，或任意无写权限的源目录）
+  if [ ! -w "$script_dir" ] || [ ! -w "${script_dir}/nixos" ] || [[ "$script_dir" == /nix/store/* ]]; then
     if [ "${IRANRAN_DOTS_BOOTSTRAPPED:-0}" = "1" ]; then
       error "临时工作目录不可写: ${script_dir}"
       exit 1
     fi
 
     TMP_WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/iranran-dots.XXXXXX")"
-    trap 'rm -rf "$TMP_WORKDIR"' EXIT
+    trap 'chmod -R u+w "$TMP_WORKDIR" 2>/dev/null || true; rm -rf "$TMP_WORKDIR"' EXIT
 
     info "检测到只读配置目录 (${script_dir})，正在复制到可写临时目录执行..."
-    cp -r "${script_dir}/." "${TMP_WORKDIR}/"
+    cp -R "${script_dir}/." "${TMP_WORKDIR}/"
+    # 立即恢复整棵临时目录的用户写权限（/nix/store 拷出的目录/文件默认为 0555/0444，不恢复会导致覆写 host.nix 报错）
     chmod -R u+w "$TMP_WORKDIR"
 
     # 切勿使用 exec：确保退出时父进程 EXIT trap 自动删除临时目录，本地零残留
@@ -700,6 +701,7 @@ seed_file_if_missing() {
   fi
   run_cmd mkdir -p "$(dirname "$dst")"
   run_cmd cp "$src" "$dst"
+  run_cmd chmod u+w "$dst"
   info "已初始化用户配置: ${dst}"
 }
 
@@ -749,7 +751,13 @@ install_nixos() {
 
   if [ -f "$sys_hw" ]; then
     info "复制硬件配置: ${sys_hw} -> ${target_hw}"
+    # 确保目标目录可写并先移除可能残留的只读旧文件（如从 /nix/store 拷贝而来），避免覆写报 Permission denied
+    run_cmd chmod u+w "$profile_dir"
+    if [ -e "$target_hw" ]; then
+      run_cmd rm -f "$target_hw"
+    fi
     run_cmd cp "$sys_hw" "$target_hw"
+    run_cmd chmod u+w "$target_hw"
   elif [ "$DRY_RUN" -eq 1 ]; then
     info "[DRY-RUN] 将复制 ${sys_hw} -> ${target_hw}"
   fi
@@ -894,7 +902,11 @@ EOF
     info "[DRY-RUN] 将写入 ${host_nix_file}:"
     printf '%s\n' "$host_nix_content"
   else
+    # 确保目标目录可写并先删除可能为只读的旧 host.nix，防止重定向写入时报 Permission denied
+    chmod u+w "$profile_dir"
+    rm -f "$host_nix_file"
     printf '%s\n' "$host_nix_content" > "$host_nix_file"
+    chmod u+w "$host_nix_file"
     info "已更新主机配置: ${host_nix_file}"
   fi
 
@@ -911,8 +923,13 @@ EOF
     flake_ref="path:${profile_dir}#${hostname}"
   fi
 
-  # 第 7 步：执行 nixos-rebuild switch；若启用国内镜像，首次重建即附加 --option extra-substituters 立即加速
-  local -a rebuild_cmd=(sudo nixos-rebuild switch --flake "$flake_ref")
+  # 第 7 步：执行 nixos-rebuild switch；通过 sudo env 显式透传 NIX_CONFIG 实验特性
+  # （全新裸 NixOS 在首次 switch 生效前 /etc/nix/nix.conf 尚未开启 nix-command flakes，且 sudo 会清空普通用户环境变量）；
+  # 若启用国内镜像，首次重建即附加 --option extra-substituters 立即加速
+  local -a rebuild_cmd=(
+    sudo env "NIX_CONFIG=extra-experimental-features = nix-command flakes"
+    nixos-rebuild switch --flake "$flake_ref"
+  )
   if [ "$use_mirror" = "true" ]; then
     rebuild_cmd+=(--option extra-substituters "$CN_NIX_SUBSTITUTERS")
   fi

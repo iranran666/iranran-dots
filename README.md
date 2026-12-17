@@ -27,12 +27,14 @@ curl -fsSL https://raw.githubusercontent.com/iranran666/iranran-dots/master/inst
 
 ```bash
 # 标准交互式安装
-nix --extra-experimental-features "nix-command flakes" run github:iranran666/iranran-dots
+nix --extra-experimental-features 'nix-command flakes' run --no-write-lock-file 'https://github.com/iranran666/iranran-dots/archive/master.tar.gz'
 
 # 附加参数示例（启用国内镜像源 / 非交互默认全选 / 预演模式）
-nix --extra-experimental-features "nix-command flakes" run github:iranran666/iranran-dots -- --mirror --yes
-nix --extra-experimental-features "nix-command flakes" run github:iranran666/iranran-dots -- --dry-run --yes
+nix --extra-experimental-features 'nix-command flakes' run --no-write-lock-file 'https://github.com/iranran666/iranran-dots/archive/master.tar.gz' -- --mirror --yes
+nix --extra-experimental-features 'nix-command flakes' run --no-write-lock-file 'https://github.com/iranran666/iranran-dots/archive/master.tar.gz' -- --dry-run --yes
 ```
+
+> **提示**：两种方式及内部 Flake 均采用归档直链 + `--no-write-lock-file`，免预生成 `flake.lock` 且不会触发 GitHub API 403 频率限制。
 
 ---
 
@@ -85,7 +87,7 @@ nix --extra-experimental-features "nix-command flakes" run github:iranran666/ira
 ```text
 iranran-dots/
 ├── .gitattributes                # 强制统一 LF 换行符
-├── flake.nix                     # 根目录零依赖 Flake（支持 nix run github:iranran666/iranran-dots）
+├── flake.nix                     # 根目录零依赖 Flake（支持归档直链 nix run --no-write-lock-file）
 ├── install.sh                    # 自动检测系统 & 支持远程管道自引导、4 大类软件菜单的一键部署脚本
 ├── README.md
 └── nixos/
